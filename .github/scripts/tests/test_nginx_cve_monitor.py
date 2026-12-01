@@ -52,7 +52,9 @@ class NginxCveMonitorTest(unittest.TestCase):
             {
                 "id": "active-task",
                 "state": "in_progress",
-                "sessions": [{"prompt": "Assess CVE-2026-12345"}],
+                "sessions": [
+                    {"prompt": "<!-- nginx-cve-monitor: CVE-2026-12345 -->"}
+                ],
             },
         ]
 
@@ -72,6 +74,7 @@ class NginxCveMonitorTest(unittest.TestCase):
                 ],
                 "references": [{"url": "https://nginx.org/security/advisory"}],
             },
+            "hardened-nginx-1.15.x",
         )
 
         self.assertIn("Do not assume that an NVD CPE match", prompt)
@@ -96,7 +99,7 @@ class NginxCveMonitorTest(unittest.TestCase):
 
         self.assertEqual(len(results), 2)
         self.assertIn(
-            "cpeName=cpe%3A2.3%3Aa%3Af5%3Anginx",
+            "virtualMatchString=cpe%3A2.3%3Aa%3Af5%3Anginx_open_source",
             request.call_args_list[0].args[0],
         )
         self.assertIn("startIndex=1", request.call_args_list[1].args[0])
