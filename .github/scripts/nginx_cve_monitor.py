@@ -14,9 +14,12 @@ from pathlib import Path
 
 NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 GITHUB_API_URL = "https://api.github.com"
-NGINX_CPE = "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*"
+NGINX_CPE = "cpe:2.3:a:f5:nginx_open_source:*:*:*:*:*:*:*:*"
 RESULTS_PER_PAGE = 2000
 CVE_PATTERN = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
+CVE_MARKER_PATTERN = re.compile(
+    r"<!--\s*nginx-cve-monitor:\s*(CVE-\d{4}-\d{4,})\s*-->", re.IGNORECASE
+)
 TERMINAL_COPILOT_STATES = {"cancelled", "failed", "timed_out"}
 
 
@@ -49,7 +52,7 @@ def fetch_nginx_cves(lookback_days: int, api_key: str | None) -> list[dict]:
     while True:
         query = urllib.parse.urlencode(
             {
-                "cpeName": NGINX_CPE,
+                "virtualMatchString": NGINX_CPE,
                 "lastModStartDate": start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                 "lastModEndDate": end.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                 "resultsPerPage": RESULTS_PER_PAGE,
@@ -97,16 +100,19 @@ def patched_cves(patch_directory: Path) -> set[str]:
 
 
 def tracked_in_github(repository: str, cve_id: str, token: str) -> bool:
-    query = urllib.parse.quote(f'repo:{repository} "{cve_id}"')
-    url = f"{GITHUB_API_URL}/search/issues?q={query}"
-    result = request_json(
-        url,
-        {
-            "Authorization": f"Bearer {token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
-    return int(result.get("total_count", 0)) > 0
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    # GitHub's search API now requires an explicit is:issue or
+    # is:pull-request qualifier, so check both issues and PRs.
+    for kind in ("is:issue", "is:pull-request"):
+        query = urllib.parse.quote(f'repo:{repository} {kind} "{cve_id}"')
+        url = f"{GITHUB_API_URL}/search/issues?q={query}"
+        result = request_json(url, headers)
+        if int(result.get("total_count", 0)) > 0:
+            return True
+    return False
 
 
 def tracked_in_copilot_tasks(repository: str, token: str) -> set[str]:
@@ -129,17 +135,24 @@ def tracked_in_copilot_tasks(repository: str, token: str) -> set[str]:
     for task in tasks:
         if task.get("state") in TERMINAL_COPILOT_STATES:
             continue
-        task_details = task
-        if task.get("id"):
-            task_details = request_json(f"{base_url}/{task['id']}", headers)
-        tracked.update(
-            match.upper()
-            for match in CVE_PATTERN.findall(json.dumps(task_details, sort_keys=True))
-        )
+        if not task.get("id"):
+            continue
+        task_details = request_json(f"{base_url}/{task['id']}", headers)
+        # Only trust the exact marker this script embeds in the prompt it
+        # dispatched, rather than scanning the whole task/session payload:
+        # PR bodies and prompts often quote nginx changelog excerpts that
+        # mention unrelated CVE IDs, which would otherwise be mistaken for
+        # already-dispatched CVEs.
+        for session in task_details.get("sessions", []):
+            match = CVE_MARKER_PATTERN.search(session.get("prompt") or "")
+            if match:
+                tracked.add(match.group(1).upper())
     return tracked
 
 
-def render_prompt(repository: str, nginx_version: str, cve: dict) -> str:
+def render_prompt(
+    repository: str, nginx_version: str, cve: dict, base_branch: str
+) -> str:
     cve_id = cve["id"]
     description = english_description(cve)
     references = [
@@ -175,7 +188,7 @@ Analyze and remediate upstream nginx vulnerability **{cve_id}** for `{repository
 3. If affected, find the authoritative upstream nginx fix and adapt it to nginx {nginx_version}. Preserve the purpose of the upstream fix; do not replace it with a workaround, version bump, unrelated refactor, or a patch copied without provenance.
 4. Add the smallest applicable backport under `images/nginx/rootfs/patches/` using the next numeric prefix and the filename `<prefix>_nginx-{nginx_version}-{cve_id}.patch`. Use `git format-patch`-style metadata and identify the upstream commit/source and affected CVE in the patch header.
 5. Validate that every patch in `images/nginx/rootfs/patches/` applies cleanly in order to a pristine nginx {nginx_version} source tree. Run the base image build or the narrowest equivalent build that actually exercises the patched source.
-6. Open a PR against `hardened-nginx-1.15.x` that follows `.github/PULL_REQUEST_TEMPLATE.md`, links this issue, explains the affected-path analysis, cites upstream evidence, and records the validation performed.
+6. Open a PR against `{base_branch}` that follows `.github/PULL_REQUEST_TEMPLATE.md`, links this issue, explains the affected-path analysis, cites upstream evidence, and records the validation performed.
 7. Do not merge the PR. Do not modify unrelated files. Do not create a PR until the impact analysis confirms the image is affected and the backport has been validated.
 8. If the image is not affected, finish the task with a report containing the evidence and reasoning (including vulnerable versions, modules, and relevant local code), without opening a PR or changing files.
 """
@@ -197,6 +210,11 @@ def parse_arguments() -> argparse.Namespace:
         default=Path("images/nginx/rootfs/version.sh"),
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--base-branch",
+        default="hardened-nginx-1.15.x",
+        help="Branch the dispatched task should base its PR against.",
+    )
     return parser.parse_args()
 
 
@@ -246,7 +264,9 @@ def main() -> int:
         candidates.append(
             {
                 "cve_id": cve_id,
-                "prompt": render_prompt(repository, nginx_version, cve),
+                "prompt": render_prompt(
+                    repository, nginx_version, cve, args.base_branch
+                ),
             }
         )
 
