@@ -137,7 +137,18 @@ def tracked_in_copilot_tasks(repository: str, token: str) -> set[str]:
             continue
         if not task.get("id"):
             continue
-        task_details = request_json(f"{base_url}/{task['id']}", headers)
+        try:
+            task_details = request_json(f"{base_url}/{task['id']}", headers)
+        except RuntimeError as error:
+            # Some tasks (e.g. dispatched by a different actor, or whose
+            # conversation visibility has changed) can 403 even though they
+            # were listed above. Skip them instead of failing the whole run;
+            # tracked_in_github() still protects against duplicate PRs/issues.
+            print(
+                f"Skipping copilot task {task['id']}: {error}",
+                file=sys.stderr,
+            )
+            continue
         # Only trust the exact marker this script embeds in the prompt it
         # dispatched, rather than scanning the whole task/session payload:
         # PR bodies and prompts often quote nginx changelog excerpts that

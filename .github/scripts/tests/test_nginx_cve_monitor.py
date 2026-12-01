@@ -63,6 +63,34 @@ class NginxCveMonitorTest(unittest.TestCase):
             {"CVE-2026-12345"},
         )
 
+    @patch.object(monitor, "request_json")
+    def test_inaccessible_copilot_task_is_skipped_not_fatal(self, request):
+        request.side_effect = [
+            {
+                "tasks": [
+                    {"id": "forbidden-task", "state": "in_progress"},
+                    {"id": "active-task", "state": "in_progress"},
+                ]
+            },
+            RuntimeError(
+                "https://api.github.com/agents/repos/rancher/ingress-nginx"
+                "/tasks/forbidden-task returned HTTP 403: "
+                '{"error_code":"resource_access_denied"}'
+            ),
+            {
+                "id": "active-task",
+                "state": "in_progress",
+                "sessions": [
+                    {"prompt": "<!-- nginx-cve-monitor: CVE-2026-12345 -->"}
+                ],
+            },
+        ]
+
+        self.assertEqual(
+            monitor.tracked_in_copilot_tasks("rancher/ingress-nginx", "token"),
+            {"CVE-2026-12345"},
+        )
+
     def test_prompt_requires_impact_analysis_before_backport(self):
         prompt = monitor.render_prompt(
             "rancher/ingress-nginx",
