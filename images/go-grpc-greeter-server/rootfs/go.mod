@@ -1,6 +1,6 @@
 module k8s.io/ingress-nginx/go-grpc-greeter-server
 
-go 1.26.11
+go 1.26.12
 
 require (
 	google.golang.org/grpc v1.85.0
