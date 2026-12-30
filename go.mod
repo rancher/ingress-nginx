@@ -3,7 +3,7 @@ module k8s.io/ingress-nginx
 go 1.26.12
 
 require (
-	dario.cat/mergo v1.0.2
+	dario.cat/mergo v1.1.0
 	github.com/Anddd7/pb v0.0.0-20250506021228-7e355c18f206
 	github.com/blang/semver/v4 v4.0.0
 	github.com/eapache/channels v1.1.0
@@ -17,13 +17,13 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/moul/pb v0.0.0-20220425114252-bca18df4138c
 	github.com/ncabatoff/process-exporter v0.8.7
-	github.com/onsi/ginkgo/v2 v2.39.1
+	github.com/onsi/ginkgo/v2 v2.40.4
 	github.com/opencontainers/cgroups v0.1.2
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	github.com/prometheus/common v0.74.0
+	github.com/prometheus/common v0.75.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
@@ -89,7 +89,7 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/google/pprof v0.0.0-20261211224611-a146631e369a // indirect
+	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/liggitt/tabwriter v0.0.0-20181228230101-89fcab3d43de // indirect
